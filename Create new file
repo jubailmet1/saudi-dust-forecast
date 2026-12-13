@@ -1,0 +1,18 @@
+[theme.light]
+primaryColor = "#B5541B"
+backgroundColor = "#FBF7F0"
+secondaryBackgroundColor = "#F1E8D8"
+textColor = "#2B2118"
+linkColor = "#9A4515"
+borderColor = "#DCCDB4"
+
+[theme.dark]
+primaryColor = "#E8903E"
+backgroundColor = "#17130F"
+secondaryBackgroundColor = "#251D15"
+textColor = "#F2E9DC"
+linkColor = "#F0A860"
+borderColor = "#4A3C2C"
+
+[browser]
+gatherUsageStats = false
