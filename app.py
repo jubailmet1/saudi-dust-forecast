@@ -89,6 +89,10 @@ model, series, fds = get_model(), get_series(), get_fds()
 info = dl.city_info(model)
 CITIES = list(info)
 THR = model["metrics"]["gradient_boosting"]["threshold"]
+_gbm = model["metrics"]["gradient_boosting"]
+N_CITIES = len(CITIES)
+BASE = _gbm["positives"] / _gbm["n"]  # نسبة أيام الغبار الكثيف في سنة الاختبار
+dl.RISK_LEVELS[2] = (THR, "مرتفع", dl.RISK_LEVELS[2][2])  # عتبة «مرتفع» = حد التنبيه المحسوب
 ar = dl.CITY_AR
 WEEKDAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
 
@@ -137,15 +141,15 @@ def saudi_map(df, height=520):
     fig = go.Figure()
     fig.add_trace(go.Scattermap(
         lat=lat, lon=lon, mode="markers+text", text=[f"{v:.1%}" for v in df["prob"]],
-        textposition="middle center", textfont=dict(size=11, color="white"),
-        marker=dict(size=[40 + 70 * min(v, 0.6) for v in df["prob"]], color=colors, opacity=0.88),
+        textposition="middle center", textfont=dict(size=10, color="white"),
+        marker=dict(size=[32 + 70 * min(v, 0.6) for v in df["prob"]], color=colors, opacity=0.88),
         customdata=[city_label(c) for c in df["city"]],
         hovertemplate="%{customdata}<br>%{text}<extra></extra>", showlegend=False))
     fig.add_trace(go.Scattermap(
-        lat=[a + 0.55 for a in lat], lon=lon, mode="text", text=[city_label(c) for c in df["city"]],
-        textfont=dict(size=14, color="#f2e9dc" if DARK else "#2b2118"), hoverinfo="skip", showlegend=False))
+        lat=[a + 0.42 for a in lat], lon=lon, mode="text", text=[city_label(c) for c in df["city"]],
+        textfont=dict(size=12, color="#f2e9dc" if DARK else "#2b2118"), hoverinfo="skip", showlegend=False))
     fig.update_layout(map=dict(style="carto-darkmatter" if DARK else "open-street-map",
-                               center=dict(lat=24.3, lon=44.5), zoom=4.3),
+                               center=dict(lat=24.5, lon=44.5), zoom=4.1),
                       margin=dict(l=0, r=0, t=0, b=0), height=height)
     return fig
 
@@ -175,7 +179,7 @@ if live is not None and len(live):
         f'<div class="city">{city_label(top["city"])}</div>'
         f'<div class="pct">{top["prob"]:.1%}</div><div class="lvl">مستوى الخطر: {lvl}</div>'
         f'<div class="foot">مدن فوق حد التنبيه ({THR:.0%}): {n_alert} من {len(today)} • '
-        f'الاحتمال الأساسي لأي يوم نحو 1%</div></div>', unsafe_allow_html=True)
+        f'الاحتمال الأساسي لأي يوم نحو {BASE:.1%}</div></div>', unsafe_allow_html=True)
 
 tab_live, tab_sim, tab_explore, tab_perf, tab_about = st.tabs(
     ["📡 التوقع المباشر", "🎚️ محاكاة سيناريو", "📊 استكشاف البيانات", "🧪 أداء النموذج", "ℹ️ عن المشروع"])
@@ -199,7 +203,10 @@ with tab_live:
         day = live[live["date"] == all_dates[labels.index(pick)]].sort_values("prob", ascending=False)
 
         st.plotly_chart(saudi_map(day), width="stretch")
-        city_cards(day)
+        city_cards(day.head(8))
+        if len(day) > 8:
+            with st.expander(f"عرض باقي المدن ({len(day) - 8})"):
+                city_cards(day.iloc[8:])
 
         st.markdown("##### مسار الاحتمال حسب المدينة")
         sel = st.multiselect("المدن", CITIES, default=["Riyadh", "Dammam", "Jeddah"], format_func=city_label)
@@ -248,7 +255,7 @@ with tab_sim:
     g1, g2 = st.columns([2, 3])
     with g1:
         risk_box(p)
-        st.caption(f"حد التنبيه {THR:.0%} • الاحتمال الأساسي لأي يوم نحو 1%")
+        st.caption(f"حد التنبيه {THR:.0%} • الاحتمال الأساسي لأي يوم نحو {BASE:.1%}")
         modis = fds["cities"][city]["flag1"]["1"][date.month - 1]
         st.metric("مرجع MODIS: نسبة أيام الشهر بغبار كثيف (DOD>1)", f"{modis:.1f}%")
     with g2:
@@ -303,7 +310,7 @@ with tab_explore:
         mm = mm.reindex(CITIES)
         fig = go.Figure(go.Heatmap(z=mm.values, x=dl.MONTHS_AR, y=[city_label(c) for c in mm.index],
                                    colorscale="YlOrBr", colorbar=dict(title="أيام/شهر")))
-        fig.update_layout(title="متوسط أيام الغبار الكثيف شهرياً", height=380, margin=dict(l=10, r=10, t=40, b=10))
+        fig.update_layout(title="متوسط أيام الغبار الكثيف شهرياً", height=620, margin=dict(l=10, r=10, t=40, b=10))
         st.plotly_chart(fig, width="stretch")
 
     st.subheader("سجل MODIS الفضائي (2003–2022)")
@@ -365,7 +372,7 @@ with tab_about:
     st.markdown(f"""
 ### مصادر البيانات
 - **NASA MODIS Aqua Deep Blue**: تكرار العواصف الغبارية الشهري 2003–2022 على شبكة 0.1° (Ginoux، 2025، GES DISC، doi:10.5067/0U8YH42HD3QK).
-- **NASA POWER اليومية 2015–2024**: رياح ودرجة حرارة ورطوبة وضغط وأمطار وتربة (MERRA-2) وعكارة الهباء الجوي AOD من CERES SYN1deg، لتسع مدن.
+- **NASA POWER اليومية 2015–2024**: رياح ودرجة حرارة ورطوبة وضغط وأمطار وتربة (MERRA-2) وعكارة الهباء الجوي AOD من CERES SYN1deg، لـ {N_CITIES} مدينة.
 - **Open-Meteo** (للتوقع المباشر فقط): توقعات الطقس وعكارة الجو من CAMS.
 
 ### كيف يعمل النموذج
@@ -378,7 +385,8 @@ with tab_about:
 
 ### حدود مهمة
 - **ليس نشرة رسمية.** لتحذيرات الغبار: المركز الوطني للأرصاد.
-- يغطي تسع مدن فقط؛ التنبؤ لموقع آخر يعني استنتاجاً خارج نطاق التدريب.
+- يغطي {N_CITIES} مدينة فقط (منها الكويت خارج المملكة)؛ التنبؤ لموقع آخر يعني استنتاجاً خارج نطاق التدريب.
+- المدن المتجاورة (مثل الرياض والخرج، أو الدمام والجبيل والخفجي) تشترك في خلية عكارة الجو نفسها (دقتها نحو 1°)، فتتقارب نتائجها.
 - في التوقع المباشر تأتي المدخلات من مصدر مختلف عن بيانات التدريب، فقد ينحرف الاحتمال قليلاً.
 - العتبة المستخدمة صارمة (AOD ≥ 1)، فالغبار الأخف لا يُحتسب «عاصفة».
 
