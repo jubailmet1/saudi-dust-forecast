@@ -1,5 +1,6 @@
 """موقع التنبؤ بالغبار والعواصف الغبارية في المملكة العربية السعودية (Streamlit)."""
 import datetime as dt
+import html
 
 import numpy as np
 import pandas as pd
@@ -8,18 +9,57 @@ import streamlit as st
 
 import dustlib as dl
 
-st.set_page_config(page_title="التنبؤ بالغبار في السعودية", page_icon="🌪️", layout="wide")
+st.set_page_config(page_title="غُبار | التنبؤ بالغبار في السعودية", page_icon="🌪️", layout="wide")
+
+try:
+    DARK = st.context.theme.type == "dark"
+except Exception:  # noqa: BLE001  (نسخ أقدم من Streamlit)
+    DARK = False
 
 st.markdown("""
 <style>
-html, body, [data-testid="stAppViewContainer"] { font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", sans-serif; }
+@import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap');
+html, body, [class*="st-"], [data-testid="stAppViewContainer"] { font-family: "Tajawal", "Segoe UI", Tahoma, sans-serif; }
 [data-testid="stMarkdownContainer"], [data-testid="stMetric"], [data-testid="stCaptionContainer"],
 [data-testid="stAlert"], .stTabs [data-baseweb="tab-list"] { direction: rtl; text-align: right; }
-[data-testid="stSidebar"] * { direction: rtl; text-align: right; }
-[data-testid="stSlider"] [data-testid="stSliderThumbValue"], [data-testid="stSlider"] [data-testid="stTickBarMin"], [data-testid="stSlider"] [data-testid="stTickBarMax"] { direction: ltr; unicode-bidi: plaintext; }
-.risk-box { border-radius: 14px; padding: 18px 22px; color: #fff; text-align: center; }
-.risk-box .big { font-size: 2.6rem; font-weight: 700; line-height: 1.1; }
-.risk-box .lvl { font-size: 1.25rem; opacity: .95; }
+[data-testid="stSlider"] [data-testid="stSliderThumbValue"],
+[data-testid="stSlider"] [data-testid="stTickBarMin"],
+[data-testid="stSlider"] [data-testid="stTickBarMax"] { direction: ltr; unicode-bidi: plaintext; }
+.block-container { padding-top: 2.2rem; max-width: 1200px; }
+
+/* الشعار */
+.brand { display:flex; align-items:center; gap:12px; direction:rtl; margin-bottom:.2rem; }
+.brand .logo { font-size:2.3rem; line-height:1; }
+.brand .name { font-size:2rem; font-weight:800; letter-spacing:.5px; }
+.brand .tag { font-size:.95rem; opacity:.7; margin-top:-2px; }
+
+/* بطاقة أعلى خطر */
+.hero { border-radius:20px; padding:22px 24px; color:#fff; direction:rtl; text-align:right;
+        box-shadow:0 6px 22px rgba(0,0,0,.18); margin:.6rem 0 1.1rem; }
+.hero .k { font-size:.95rem; opacity:.9; }
+.hero .city { font-size:1.6rem; font-weight:800; margin:2px 0; }
+.hero .pct { font-size:3.2rem; font-weight:800; line-height:1.05; }
+.hero .lvl { font-size:1.1rem; font-weight:700; }
+.hero .foot { margin-top:10px; font-size:.9rem; opacity:.92; border-top:1px solid rgba(255,255,255,.35); padding-top:8px; }
+
+/* صندوق الخطر */
+.risk-box { border-radius:16px; padding:18px 22px; color:#fff; text-align:center; }
+.risk-box .big { font-size:2.6rem; font-weight:800; line-height:1.1; }
+.risk-box .lvl { font-size:1.15rem; opacity:.95; }
+
+/* بطاقات المدن (مناسبة للجوال) */
+.cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; direction:rtl; }
+.card { border:1px solid rgba(128,128,128,.28); background:rgba(128,128,128,.07); border-radius:14px; padding:10px 12px; }
+.card .cn { font-weight:700; font-size:1.05rem; }
+.card .pill { display:inline-block; color:#fff; font-weight:800; border-radius:999px; padding:2px 12px; margin:4px 0; }
+.card .lv { font-size:.85rem; opacity:.8; margin-inline-start:6px; }
+.card .meta { font-size:.8rem; opacity:.75; }
+
+/* جدول بسيط قابل للتمرير */
+.tbl-wrap { overflow-x:auto; direction:rtl; border:1px solid rgba(128,128,128,.28); border-radius:12px; }
+table.tbl { border-collapse:collapse; width:100%; min-width:520px; font-size:.92rem; }
+table.tbl th, table.tbl td { padding:8px 10px; text-align:right; border-bottom:1px solid rgba(128,128,128,.2); white-space:nowrap; }
+table.tbl th { background:rgba(128,128,128,.12); font-weight:700; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -50,10 +90,18 @@ info = dl.city_info(model)
 CITIES = list(info)
 THR = model["metrics"]["gradient_boosting"]["threshold"]
 ar = dl.CITY_AR
+WEEKDAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
 
 
 def city_label(c):
     return ar.get(c, c)
+
+
+def ar_date(ts, short=False):
+    ts = pd.Timestamp(ts)
+    if short:
+        return f"{WEEKDAYS[ts.weekday()]} {ts.day}/{ts.month}"
+    return f"{WEEKDAYS[ts.weekday()]} {ts.day} {dl.MONTHS_AR[ts.month - 1]}"
 
 
 def risk_box(p):
@@ -63,22 +111,71 @@ def risk_box(p):
                 unsafe_allow_html=True)
 
 
-def saudi_map(df, value_col="prob", height=520):
-    colors = [dl.risk_level(v)[1] for v in df[value_col]]
-    fig = go.Figure(go.Scattermap(
-        lat=[info[c]["lat"] for c in df["city"]], lon=[info[c]["lon"] for c in df["city"]],
-        mode="markers+text", text=[f"{city_label(c)}<br>{v:.1%}" for c, v in zip(df["city"], df[value_col])],
-        textposition="top center", textfont=dict(size=13),
-        marker=dict(size=[18 + 70 * min(v, 0.6) for v in df[value_col]], color=colors, opacity=0.8),
-        hovertemplate="%{text}<extra></extra>"))
-    fig.update_layout(map=dict(style="open-street-map", center=dict(lat=24.5, lon=44.5), zoom=4.4),
+def html_table(df):
+    head = "".join(f"<th>{html.escape(str(c))}</th>" for c in df.columns)
+    body = "".join("<tr>" + "".join(f"<td>{html.escape(str(v))}</td>" for v in row) + "</tr>"
+                   for row in df.itertuples(index=False))
+    st.markdown(f'<div class="tbl-wrap"><table class="tbl"><thead><tr>{head}</tr></thead>'
+                f'<tbody>{body}</tbody></table></div>', unsafe_allow_html=True)
+
+
+def city_cards(day):
+    cards = ""
+    for r in day.itertuples():
+        lvl, color = dl.risk_level(r.prob)
+        cards += (f'<div class="card"><div class="cn">{city_label(r.city)}</div>'
+                  f'<span class="pill" style="background:{color}">{r.prob:.1%}</span>'
+                  f'<span class="lv">{lvl}</span>'
+                  f'<div class="meta">رياح {r.ws_max:.1f} م/ث • AOD أمس {r.aod_lag1:.2f}</div></div>')
+    st.markdown(f'<div class="cards">{cards}</div>', unsafe_allow_html=True)
+
+
+def saudi_map(df, height=520):
+    colors = [dl.risk_level(v)[1] for v in df["prob"]]
+    lat = [info[c]["lat"] for c in df["city"]]
+    lon = [info[c]["lon"] for c in df["city"]]
+    fig = go.Figure()
+    fig.add_trace(go.Scattermap(
+        lat=lat, lon=lon, mode="markers+text", text=[f"{v:.1%}" for v in df["prob"]],
+        textposition="middle center", textfont=dict(size=11, color="white"),
+        marker=dict(size=[40 + 70 * min(v, 0.6) for v in df["prob"]], color=colors, opacity=0.88),
+        customdata=[city_label(c) for c in df["city"]],
+        hovertemplate="%{customdata}<br>%{text}<extra></extra>", showlegend=False))
+    fig.add_trace(go.Scattermap(
+        lat=[a + 0.55 for a in lat], lon=lon, mode="text", text=[city_label(c) for c in df["city"]],
+        textfont=dict(size=14, color="#f2e9dc" if DARK else "#2b2118"), hoverinfo="skip", showlegend=False))
+    fig.update_layout(map=dict(style="carto-darkmatter" if DARK else "open-street-map",
+                               center=dict(lat=24.3, lon=44.5), zoom=4.3),
                       margin=dict(l=0, r=0, t=0, b=0), height=height)
     return fig
 
 
-st.title("🌪️ التنبؤ بالغبار في المملكة العربية السعودية")
-st.caption("نموذج تعلّم آلي مدرَّب على بيانات ناسا اليومية 2015–2024 لتسع مدن، ومقارَن بسجل MODIS الفضائي للعواصف الغبارية. "
-           "ليس نشرة رسمية؛ لتحذيرات الغبار تابع المركز الوطني للأرصاد.")
+# ----------------------------------------------------------------- الرأس
+st.markdown('<div class="brand"><div class="logo">🌪️</div><div><div class="name">غُبار</div>'
+            '<div class="tag">التنبؤ بالغبار والعواصف الغبارية في المملكة العربية السعودية</div></div></div>',
+            unsafe_allow_html=True)
+
+live, live_err = None, None
+try:
+    with st.spinner("جارٍ جلب التوقعات..."):
+        live = get_live(5)
+except Exception as e:  # noqa: BLE001
+    live_err = type(e).__name__
+
+# بطاقة أعلى خطر اليوم
+if live is not None and len(live):
+    d0 = live["date"].min()
+    today = live[live["date"] == d0].sort_values("prob", ascending=False)
+    top = today.iloc[0]
+    lvl, color = dl.risk_level(float(top["prob"]))
+    n_alert = int((today["prob"] >= THR).sum())
+    st.markdown(
+        f'<div class="hero" style="background:linear-gradient(135deg,{color},{color}cc 55%,#3a2a1a)">'
+        f'<div class="k">أعلى خطر غبار اليوم • {ar_date(d0)}</div>'
+        f'<div class="city">{city_label(top["city"])}</div>'
+        f'<div class="pct">{top["prob"]:.1%}</div><div class="lvl">مستوى الخطر: {lvl}</div>'
+        f'<div class="foot">مدن فوق حد التنبيه ({THR:.0%}): {n_alert} من {len(today)} • '
+        f'الاحتمال الأساسي لأي يوم نحو 1%</div></div>', unsafe_allow_html=True)
 
 tab_live, tab_sim, tab_explore, tab_perf, tab_about = st.tabs(
     ["📡 التوقع المباشر", "🎚️ محاكاة سيناريو", "📊 استكشاف البيانات", "🧪 أداء النموذج", "ℹ️ عن المشروع"])
@@ -89,52 +186,35 @@ with tab_live:
     st.caption("يُحسب من توقعات Open-Meteo (الرياح والحرارة والرطوبة والضغط والأمطار وعكارة الجو CAMS) "
                "ويُمرَّر إلى النموذج. أُخذت رطوبة التربة من متوسط المدينة للشهر. النتيجة تقريبية لأن مصدر المدخلات "
                "يختلف عن بيانات التدريب (MERRA-2 / CERES).")
-    days = st.radio("عدد الأيام", [3, 5], index=1, horizontal=True)
-    try:
-        with st.spinner("جارٍ جلب التوقعات..."):
-            live = get_live(days)
-    except Exception as e:  # noqa: BLE001
-        live = None
-        st.error(f"تعذّر جلب التوقعات المباشرة ({type(e).__name__}). جرّب تبويب «محاكاة سيناريو» أو أعد المحاولة لاحقاً.")
-
-    if live is not None and len(live) and not live.attrs.get("aod_live", True):
-        st.warning("تعذّر جلب عكارة الجو (CAMS)، فاستُخدم متوسط المدينة التاريخي بدلاً منها. "
-                   "هذا يُضعف الدقة لأن عكارة الأمس أهم عامل في النموذج.")
-    if live is not None and len(live):
-        dates = sorted(live["date"].unique())
-        labels = [pd.Timestamp(d).strftime("%Y-%m-%d") for d in dates]
+    if live_err:
+        st.error(f"تعذّر جلب التوقعات المباشرة ({live_err}). جرّب تبويب «محاكاة سيناريو» أو أعد المحاولة لاحقاً.")
+    elif live is not None and len(live):
+        if not live.attrs.get("aod_live", True):
+            st.warning("تعذّر جلب عكارة الجو (CAMS)، فاستُخدم متوسط المدينة التاريخي بدلاً منها. "
+                       "هذا يُضعف الدقة لأن عكارة الأمس أهم عامل في النموذج.")
+        days = st.radio("عدد الأيام", [3, 5], index=1, horizontal=True)
+        all_dates = sorted(live["date"].unique())[:days]
+        labels = [ar_date(d) for d in all_dates]
         pick = st.select_slider("اليوم", options=labels, value=labels[0])
-        day = live[live["date"] == pd.Timestamp(pick)].sort_values("prob", ascending=False)
+        day = live[live["date"] == all_dates[labels.index(pick)]].sort_values("prob", ascending=False)
 
-        c1, c2 = st.columns([3, 2])
-        with c1:
-            st.plotly_chart(saudi_map(day), width="stretch")
-        with c2:
-            top = day.iloc[0]
-            st.markdown(f"**أعلى خطر في هذا اليوم:** {city_label(top['city'])}")
-            risk_box(float(top["prob"]))
-            tbl = pd.DataFrame({
-                "المدينة": [city_label(c) for c in day["city"]],
-                "الاحتمال": [f"{p:.1%}" for p in day["prob"]],
-                "المستوى": [dl.risk_level(p)[0] for p in day["prob"]],
-                "أقصى رياح (م/ث)": day["ws_max"].round(1).values,
-                "عكارة أمس (AOD)": day["aod_lag1"].round(2).values,
-            })
-            st.dataframe(tbl, hide_index=True, width="stretch")
+        st.plotly_chart(saudi_map(day), width="stretch")
+        city_cards(day)
 
         st.markdown("##### مسار الاحتمال حسب المدينة")
         sel = st.multiselect("المدن", CITIES, default=["Riyadh", "Dammam", "Jeddah"], format_func=city_label)
         fig = go.Figure()
         for c in sel:
-            d = live[live["city"] == c]
-            fig.add_scatter(x=d["date"], y=d["prob"], mode="lines+markers", name=city_label(c))
+            d = live[(live["city"] == c) & (live["date"].isin(all_dates))]
+            fig.add_scatter(x=[ar_date(x, short=True) for x in d["date"]], y=d["prob"],
+                            mode="lines+markers", name=city_label(c))
         fig.add_hline(y=THR, line_dash="dash", line_color="#c92a2a",
                       annotation_text=f"حد التنبيه {THR:.0%}", annotation_position="top left")
-        fig.update_layout(yaxis=dict(tickformat=".0%", title="احتمال يوم غبار"), height=380,
-                          margin=dict(l=10, r=10, t=10, b=10), legend=dict(orientation="h"))
+        fig.update_layout(yaxis=dict(tickformat=".0%", title="احتمال يوم غبار", rangemode="tozero"), height=380,
+                          margin=dict(l=10, r=10, t=10, b=10), legend=dict(orientation="h"),
+                          xaxis=dict(type="category"))
         st.plotly_chart(fig, width="stretch")
-        st.caption(f"حد التنبيه {THR:.0%} هو العتبة التي تعظّم مقياس F1 في التدريب. "
-                   "الاحتمال الأساسي لأي يوم عشوائي نحو 1%.")
+        st.caption(f"حد التنبيه {THR:.0%} هو العتبة التي تعظّم مقياس F1 في التدريب.")
 
 # ===================================================================== محاكاة سيناريو
 with tab_sim:
@@ -163,8 +243,7 @@ with tab_sim:
     doy = date.timetuple().tm_yday
     kw = dict(ws_max=ws_max, ws_mean=ws_mean, ws_max_lag1=ws_lag, wd_deg=wd, t_max=t_max, rh=rh, ps_chg=ps,
               precip3=rain, gwet=gw, aod_lag1=aod, doy=doy, lat=info[city]["lat"], lon=info[city]["lon"])
-    x = dl.make_features(**kw)
-    p = float(dl.gb_predict(model, x)[0])
+    p = float(dl.gb_predict(model, dl.make_features(**kw))[0])
 
     g1, g2 = st.columns([2, 3])
     with g1:
@@ -173,7 +252,6 @@ with tab_sim:
         modis = fds["cities"][city]["flag1"]["1"][date.month - 1]
         st.metric("مرجع MODIS: نسبة أيام الشهر بغبار كثيف (DOD>1)", f"{modis:.1f}%")
     with g2:
-        # أثر كل عامل: الفرق بين الاحتمال الحالي والاحتمال عند إرجاع العامل لقيمته المعتادة
         base = {"ws_max": c["WS10M_MAX"], "ws_mean": c["WS10M"], "ws_max_lag1": c["WS10M_MAX_LAG1"],
                 "wd_deg": c["WD10M"], "t_max": c["T2M_MAX"], "rh": c["RH2M"], "ps_chg": c["PS_CHG"],
                 "precip3": c["PRECIP_3D"], "gwet": c["GWETTOP"], "aod_lag1": c["AOD_LAG1"]}
@@ -191,7 +269,8 @@ with tab_sim:
         fig = go.Figure(go.Bar(x=eff.values, y=eff.index, orientation="h",
                                marker_color=["#c92a2a" if v > 0 else "#2e9e5b" for v in eff.values]))
         fig.update_layout(title="ما الذي يرفع أو يخفض الاحتمال؟ (مقارنةً بالظروف المعتادة)", height=360,
-                          xaxis=dict(tickformat="+.1%", zeroline=True, range=[-lim, lim]), margin=dict(l=10, r=10, t=40, b=10))
+                          xaxis=dict(tickformat="+.1%", zeroline=True, range=[-lim, lim]),
+                          margin=dict(l=10, r=10, t=40, b=10))
         st.plotly_chart(fig, width="stretch")
 
 # ===================================================================== استكشاف البيانات
@@ -204,8 +283,9 @@ with tab_explore:
     fig.add_scatter(x=d["date"], y=d["p"], name="احتمال النموذج", yaxis="y2", line=dict(color="#1c7ed6", width=1), opacity=0.7)
     fig.add_hline(y=1.0, line_dash="dash", line_color="#c92a2a", annotation_text="عتبة العاصفة الغبارية (AOD = 1)")
     fig.update_layout(height=380, margin=dict(l=10, r=10, t=10, b=10), legend=dict(orientation="h"),
-                      yaxis=dict(title="AOD"), yaxis2=dict(title="الاحتمال", overlaying="y", side="right", tickformat=".0%", range=[0, 1], showgrid=False),
-                      xaxis=dict(rangeslider=dict(visible=True)))
+                      yaxis=dict(title="AOD"),
+                      yaxis2=dict(title="الاحتمال", overlaying="y", side="right", tickformat=".0%", range=[0, 1], showgrid=False),
+                      xaxis=dict(rangeslider=dict(visible=True), tickformat="%Y-%m", hoverformat="%Y-%m-%d"))
     st.plotly_chart(fig, width="stretch")
 
     c1, c2 = st.columns(2)
@@ -229,8 +309,7 @@ with tab_explore:
     st.subheader("سجل MODIS الفضائي (2003–2022)")
     st.caption("نسبة أيام الشهر التي تجاوزت فيها العكارة الغبارية (DOD) العتبة المختارة، شبكة 0.2° فوق المملكة.")
     m1, m2 = st.columns(2)
-    thr_opts = fds["thresholds"]
-    thr_sel = m1.select_slider("شدة الغبار (عتبة DOD)", options=thr_opts, value="0.5")
+    thr_sel = m1.select_slider("شدة الغبار (عتبة DOD)", options=fds["thresholds"], value="0.5")
     mon = m2.select_slider("الشهر", options=list(range(1, 13)), value=6, format_func=lambda i: dl.MONTHS_AR[i - 1])
     lats, lons, z = dl.modis_grid(fds, thr_sel, mon)
     fig = go.Figure(go.Heatmap(z=z, x=lons, y=lats, colorscale="YlOrBr", colorbar=dict(title="% من الأيام"),
@@ -247,13 +326,13 @@ with tab_perf:
     st.subheader("الأداء على سنة الاختبار 2024 (لم يرها النموذج أثناء التدريب)")
     mt = model["metrics"]
     names_ = {"gradient_boosting": "Gradient Boosting (المعتمد)", "random_forest": "Random Forest", "logistic": "انحدار لوجستي"}
-    rows = [{"النموذج": names_[k], "ROC AUC": mt[k]["roc_auc"], "PR AUC": mt[k]["pr_auc"],
-             "الدقة (Precision)": mt[k]["precision"], "الاستدعاء (Recall)": mt[k]["recall"], "F1": mt[k]["f1"]}
+    rows = [{"النموذج": names_[k], "ROC AUC": f"{mt[k]['roc_auc']:.3f}", "PR AUC": f"{mt[k]['pr_auc']:.3f}",
+             "الدقة": f"{mt[k]['precision']:.2f}", "الاستدعاء": f"{mt[k]['recall']:.2f}", "F1": f"{mt[k]['f1']:.2f}"}
             for k in names_]
-    rows.append({"النموذج": f"قاعدة الرياح فقط ({mt['wind_rule']['rule']})", "ROC AUC": None, "PR AUC": None,
-                 "الدقة (Precision)": mt["wind_rule"]["precision"], "الاستدعاء (Recall)": mt["wind_rule"]["recall"],
-                 "F1": mt["wind_rule"]["f1"]})
-    st.dataframe(pd.DataFrame(rows).astype(object).fillna("—").astype(str), hide_index=True, width="stretch")
+    rows.append({"النموذج": f"قاعدة الرياح فقط ({mt['wind_rule']['rule']})", "ROC AUC": "—", "PR AUC": "—",
+                 "الدقة": f"{mt['wind_rule']['precision']:.2f}", "الاستدعاء": f"{mt['wind_rule']['recall']:.2f}",
+                 "F1": f"{mt['wind_rule']['f1']:.2f}"})
+    html_table(pd.DataFrame(rows))
     gbm = mt["gradient_boosting"]
     st.caption(f"عدد الأيام-مدن في الاختبار: {gbm['n']:,} منها {gbm['positives']} يوم غبار كثيف. "
                "الأحداث نادرة، لذلك الدقة منخفضة نسبياً رغم قوة الترتيب (AUC).")
@@ -264,12 +343,12 @@ with tab_perf:
         fig = go.Figure(go.Heatmap(z=[[cm["tn"], cm["fp"]], [cm["fn"], cm["tp"]]],
                                    x=["توقع: لا غبار", "توقع: غبار"], y=["فعلي: لا غبار", "فعلي: غبار"],
                                    text=[[cm["tn"], cm["fp"]], [cm["fn"], cm["tp"]]], texttemplate="%{text}",
-                                   colorscale="Blues", showscale=False))
+                                   colorscale="Oranges", showscale=False))
         fig.update_layout(title="مصفوفة الالتباس", height=340, margin=dict(l=10, r=10, t=40, b=10), yaxis_autorange="reversed")
         st.plotly_chart(fig, width="stretch")
     with p2:
         fig = go.Figure()
-        fig.add_scatter(x=model["roc"]["fpr"], y=model["roc"]["tpr"], name="النموذج", line=dict(color="#1c7ed6"))
+        fig.add_scatter(x=model["roc"]["fpr"], y=model["roc"]["tpr"], name="النموذج", line=dict(color="#b5541b"))
         fig.add_scatter(x=[0, 1], y=[0, 1], name="عشوائي", line=dict(dash="dash", color="gray"))
         fig.update_layout(title=f"منحنى ROC (AUC = {gbm['roc_auc']:.3f})", height=340, margin=dict(l=10, r=10, t=40, b=10),
                           xaxis_title="معدل الإنذار الكاذب", yaxis_title="معدل الاكتشاف", legend=dict(orientation="h", y=-0.35))
@@ -293,6 +372,9 @@ with tab_about:
 - يوم الغبار الكثيف = متوسط AOD اليومي عند 550 نانومتر **≥ 1**.
 - المدخلات: الرياح (اليوم وأمس واتجاهها)، الحرارة، الرطوبة، تغيّر الضغط، أمطار 3 أيام، رطوبة التربة، **عكارة الجو أمس**، الموسم، وموقع المدينة.
 - Gradient Boosting (250 شجرة، عمق 3). دُرّب على 2015–2023 واختُبر على 2024. حد التنبيه {THR:.0%} يعظّم F1.
+
+### الوضع الداكن
+من قائمة النقاط الثلاث أعلى الصفحة ← Settings ← Theme، اختر Light أو Dark أو Use system setting.
 
 ### حدود مهمة
 - **ليس نشرة رسمية.** لتحذيرات الغبار: المركز الوطني للأرصاد.
