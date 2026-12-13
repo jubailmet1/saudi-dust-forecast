@@ -21,7 +21,10 @@ FEATURES = ["WS10M_MAX", "WS10M", "WS10M_MAX_LAG1", "WD_NW", "T2M_MAX", "RH2M", 
 
 CITY_AR = {"Riyadh": "الرياض", "Buraidah": "بريدة", "Hail": "حائل", "Sakaka": "سكاكا",
            "Tabuk": "تبوك", "Dammam": "الدمام", "Al-Ahsa": "الأحساء", "Jeddah": "جدة",
-           "Najran": "نجران"}
+           "Najran": "نجران", "Madinah": "المدينة المنورة", "Makkah": "مكة المكرمة", "Taif": "الطائف",
+           "Abha": "أبها", "Jazan": "جازان", "Yanbu": "ينبع", "Al-Wajh": "الوجه", "Qaisumah": "القيصومة",
+           "Arar": "عرعر", "Qurayyat": "القريات", "Jubail": "الجبيل", "Khafji": "الخفجي", "Kharj": "الخرج",
+           "Kuwait": "الكويت"}
 MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
              "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
 
@@ -127,6 +130,18 @@ WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 
 
+def _get(url, params):
+    """طلب GET مع إعادة محاولة قصيرة عند تجاوز حد الطلبات (429)."""
+    import time
+    for wait in (0, 3, 8):
+        time.sleep(wait)
+        r = requests.get(url, params=params, timeout=30)
+        if r.status_code != 429:
+            break
+    r.raise_for_status()
+    return r
+
+
 def fetch_live(cities: dict, model: dict, days: int = 5) -> pd.DataFrame:
     """يجلب توقعات الطقس وعكارة الجو من Open-Meteo ويحسب احتمال الغبار لكل مدينة ويوم.
 
@@ -138,17 +153,14 @@ def fetch_live(cities: dict, model: dict, days: int = 5) -> pd.DataFrame:
     lon = ",".join(str(cities[n]["lon"]) for n in names)
     common = {"latitude": lat, "longitude": lon, "timezone": "Asia/Riyadh", "past_days": 3}
 
-    w = requests.get(WEATHER_URL, timeout=30, params={
+    w = _get(WEATHER_URL, {
         **common, "forecast_days": days + 1, "wind_speed_unit": "ms",
         "daily": "wind_speed_10m_max,temperature_2m_max,wind_direction_10m_dominant,precipitation_sum",
         "hourly": "wind_speed_10m,relative_humidity_2m,surface_pressure"})
-    w.raise_for_status()
     w = w.json()
     try:
-        a = requests.get(AIR_URL, timeout=30, params={
-            **common, "forecast_days": min(days, 5), "hourly": "aerosol_optical_depth"})
-        a.raise_for_status()
-        a = a.json()
+        a = _get(AIR_URL, {
+            **common, "forecast_days": min(days, 5), "hourly": "aerosol_optical_depth"}).json()
     except requests.RequestException:
         a = None  # بدون عكارة الجو نستخدم المتوسط المناخي للمدينة (أقل دقة)
     if isinstance(w, dict):
