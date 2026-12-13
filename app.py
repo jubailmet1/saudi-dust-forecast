@@ -25,6 +25,9 @@ html, body, [class*="st-"], [data-testid="stAppViewContainer"] { font-family: "T
 [data-testid="stSlider"] [data-testid="stSliderThumbValue"],
 [data-testid="stSlider"] [data-testid="stTickBarMin"],
 [data-testid="stSlider"] [data-testid="stTickBarMax"] { direction: ltr; unicode-bidi: plaintext; }
+/* لا نغيّر خط الأيقونات (يمنع ظهور اسم الأيقونة نصاً) */
+[data-testid="stIconMaterial"], [data-testid="stIconMaterial"] *, .material-symbols-rounded, [class*="material-symbols"] {
+  font-family: "Material Symbols Rounded", "Material Symbols Outlined" !important; direction: ltr; }
 .block-container { padding-top: 2.2rem; max-width: 1200px; }
 
 /* الشعار */
